@@ -126,18 +126,19 @@
     display: none; flex: none; width: 28px; height: 28px; background: currentColor;
     -webkit-mask-image: url(art/emblems.png); mask-image: url(art/emblems.png);
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
-    -webkit-mask-size: 900% 100%; mask-size: 900% 100%;
+    -webkit-mask-size: 1000% 100%; mask-size: 1000% 100%;
     -webkit-mask-position: 0 0; mask-position: 0 0;
   }
   @supports ((-webkit-mask-image: none) or (mask-image: none)) { .emblem { display: block; } }
-  .emblem.g-connectfour { -webkit-mask-position: 12.5% 0; mask-position: 12.5% 0; }
-  .emblem.g-dotsboxes { -webkit-mask-position: 25% 0; mask-position: 25% 0; }
-  .emblem.g-mancala { -webkit-mask-position: 37.5% 0; mask-position: 37.5% 0; }
-  .emblem.g-ultimatettt { -webkit-mask-position: 50% 0; mask-position: 50% 0; }
-  .emblem.g-onecard { -webkit-mask-position: 62.5% 0; mask-position: 62.5% 0; }
-  .emblem.g-reversi { -webkit-mask-position: 75% 0; mask-position: 75% 0; }
-  .emblem.g-checkers { -webkit-mask-position: 87.5% 0; mask-position: 87.5% 0; }
-  .emblem.g-pig { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+  .emblem.g-connectfour { -webkit-mask-position: 11.1111% 0; mask-position: 11.1111% 0; }
+  .emblem.g-dotsboxes { -webkit-mask-position: 22.2222% 0; mask-position: 22.2222% 0; }
+  .emblem.g-mancala { -webkit-mask-position: 33.3333% 0; mask-position: 33.3333% 0; }
+  .emblem.g-ultimatettt { -webkit-mask-position: 44.4444% 0; mask-position: 44.4444% 0; }
+  .emblem.g-onecard { -webkit-mask-position: 55.5556% 0; mask-position: 55.5556% 0; }
+  .emblem.g-reversi { -webkit-mask-position: 66.6667% 0; mask-position: 66.6667% 0; }
+  .emblem.g-checkers { -webkit-mask-position: 77.7778% 0; mask-position: 77.7778% 0; }
+  .emblem.g-pig { -webkit-mask-position: 88.8889% 0; mask-position: 88.8889% 0; }
+  .emblem.g-gomoku { -webkit-mask-position: 100% 0; mask-position: 100% 0; }
   /* Botty: six faces in one strip (art/botty.png, baked by scripts/bake-art.py). Against the
      computer the face rides in the status banner and follows its state: calm on your turn
      (asleep once you have left it waiting), thinking on its own, delighted when it wins,
@@ -153,7 +154,24 @@
   body.vs-bot .status.win::before { background-position: 60% 0; }
   body.vs-bot .status.draw::before { background-position: 80% 0; }
   body.vs-bot.botty-asleep .status.you::before { background-position: 100% 0; }
-  .game-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  /* shelves: a row of tabs, then that shelf's games and a line about the picked one. The body
+     keeps room for two rows of tiles and two lines of text, so changing shelf or game never
+     moves the Play buttons. */
+  .shelf-body { min-height: 252px; }
+  .shelf-tabs { display: flex; gap: 4px; padding: 3px; margin-bottom: 10px; background: var(--abyss); border: 1px solid var(--line); border-radius: 12px; }
+  .shelf-tab {
+    flex: 1 1 auto; min-width: 0; padding: 6px 7px; border-color: transparent; background: none;
+    color: var(--mute); font-size: 13px; letter-spacing: 0; white-space: nowrap;
+  }
+  .shelf-tab[aria-selected="true"] { color: var(--sonar); background: rgba(52,231,196,.1); border-color: rgba(52,231,196,.45); }
+  .shelf-short { display: none; }
+  @media (max-width: 359px) {
+    .shelf-tab { padding-inline: 4px; font-size: 12px; }
+    .shelf-long { display: none; }
+    .shelf-short { display: inline; }
+  }
+  .game-tiles { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: minmax(98px, auto); gap: 8px; }
+  .game-about { margin: 10px 2px 0; color: var(--mute); font-size: 12px; line-height: 1.45; }
   .game-tile {
     display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; min-height: 94px;
     padding: 11px 4px 8px; background: var(--abyss); color: var(--mute); font-size: 11px; letter-spacing: .2px; line-height: 1.25;
@@ -912,7 +930,7 @@
      buttons) and the Connect Four disc, sigil included. */
   .dots-turn.opponent strong { color: var(--dots-opp); }
   /* room for two lines, so the board does not shift under a finger when the turn changes */
-  .sq-panel .status { margin-top: 0; min-height: 60px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; line-height: 1.22; }
+  .sq-panel .status { margin-top: 0; min-height: 68px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 12px; line-height: 1.22; }
   .sq-board {
     display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; width: min(100%, 480px); aspect-ratio: 1;
     margin: 0 auto; padding: 5px; border-radius: 12px; background: var(--line);
@@ -967,6 +985,37 @@
   .cf-disc.ck-ghost { animation: ckGone .34s ease-in both; }
   @keyframes ckSlide { from { transform: translate(calc(var(--dx, 0) * 122%), calc(var(--dy, 0) * 122%)); } }
   @keyframes ckGone { to { transform: scale(.2); opacity: 0; } }
+  /* Gomoku: stones go where the lines cross. Each point is a button that draws its own two
+     lines (cut short at the board's edge); the aimed point lights its row and column, the
+     last stone wears a ring, and the five that won glow. */
+  .gm-board {
+    --n: 13; --gm-line: rgba(126,182,196,.42);
+    display: grid; grid-template-columns: repeat(var(--n), 1fr); width: min(100%, 520px); aspect-ratio: 1;
+    margin: 0 auto; padding: 4px; border-radius: 12px; background: rgba(8,30,42,.85); border: 1px solid var(--line);
+  }
+  .gm-point {
+    position: relative; min-width: 0; min-height: 0; aspect-ratio: 1; padding: 0; border: 0; border-radius: 0;
+    background: none; box-shadow: none; touch-action: manipulation;
+  }
+  button.gm-point:active { transform: none; }
+  button.gm-point:disabled { cursor: default; }
+  button.gm-point:not(:disabled) { cursor: pointer; }
+  .gm-point::before, .gm-point::after { content: ""; position: absolute; background: var(--gm-line); pointer-events: none; }
+  .gm-point::before { left: 0; right: 0; top: calc(50% - .5px); height: 1px; }
+  .gm-point::after { top: 0; bottom: 0; left: calc(50% - .5px); width: 1px; }
+  .gm-point.left::before { left: 50%; }
+  .gm-point.right::before { right: 50%; }
+  .gm-point.top::after { top: 50%; }
+  .gm-point.bottom::after { bottom: 50%; }
+  .gm-point.aim-row::before { top: calc(50% - 1px); height: 2px; background: rgba(52,231,196,.8); }
+  .gm-point.aim-col::after { left: calc(50% - 1px); width: 2px; background: rgba(52,231,196,.8); }
+  .gm-star { position: absolute; inset: 38%; border-radius: 50%; background: rgba(126,182,196,.8); }
+  .gm-point .cf-disc { inset: 4%; z-index: 1; }
+  .cf-disc.gm-ghost { opacity: .62; }
+  .gm-point.last .cf-disc { outline: 2px solid rgba(234,255,254,.9); outline-offset: 1px; }
+  .gm-point.win .cf-disc { animation: gmGlow .9s ease-in-out infinite alternate; }
+  @keyframes gmGlow { to { filter: drop-shadow(0 0 5px #fff) brightness(1.25); } }
+  .dots-last.gm-warn { color: var(--amber); font-weight: 700; }
   /* Pig: a seat per player, two dice, the pot, and the two buttons */
   .pig-seats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin-top: 12px; }
   .pig-seat {
@@ -1079,6 +1128,7 @@
   .pig-bank.wins { background: linear-gradient(180deg, var(--amber), #cf7d0d); color: #241604; border-color: transparent; }
   @media (prefers-reduced-motion: reduce) {
     .cf-disc.rv-new, .cf-disc.rv-in, .cf-disc.ck-slide, .ck-crown.fresh, .pig-die.land, .pig-die.thud { animation: none; }
+    .gm-point.win .cf-disc { animation: none; filter: drop-shadow(0 0 5px #fff); }
     .cf-disc.rv-out, .cf-disc.ck-ghost { display: none; }
   }
   .uttt-legend { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; color: var(--mute); font-size: 12px; }
@@ -1598,8 +1648,11 @@
       <div id="savedList" class="saved-list"></div>
     </div>
     <h2>Play</h2>
-    <label id="gameLabel">Game</label>
-    <div id="gameTiles" class="game-tiles" role="radiogroup" aria-labelledby="gameLabel"></div>
+    <div id="shelfTabs" class="shelf-tabs" role="tablist" aria-label="Kinds of game"></div>
+    <div class="shelf-body">
+      <div id="gameTiles" class="game-tiles" role="radiogroup" aria-label="Games"></div>
+      <p id="gameAbout" class="game-about"></p>
+    </div>
     <select id="gameSelect" class="hidden" aria-hidden="true" tabindex="-1"></select>
     <div id="nameRow" class="hidden">
       <label for="nameFirst">Your name</label>
@@ -1986,6 +2039,46 @@
     <div id="pigEndBanner" class="dots-end hidden">
       <strong id="pigEndTitle">Victory</strong>
       <span id="pigEndSub"></span>
+    </div>
+    <div class="dots-actions">
+      <button class="ghost room-share" onclick="copyRoomCode()">Copy code</button>
+      <button class="ghost fx-btn" onclick="toggleBattleFx()">FX on</button>
+      <button class="primary solo-restart hidden" onclick="restartComputerGame()">New game</button>
+      <button class="ghost" onclick="leaveGame()">Home</button>
+    </div>
+  </section>
+
+  <!-- GOMOKU -->
+  <section id="gomoku" class="card dots-panel sq-panel hidden">
+    <div id="gmStatus" class="status">...</div>
+    <div class="dots-scorebar">
+      <div class="dots-player you">
+        <div>
+          <strong id="gmYouName">You</strong>
+          <span>Best row</span>
+        </div>
+        <div class="dots-score" id="gmYouScore">0</div>
+      </div>
+      <div class="dots-turn" id="gmTurn">
+        <span>Turn</span>
+        <strong id="gmTurnText">You</strong>
+        <span id="gmProgress"></span>
+      </div>
+      <div class="dots-player opponent">
+        <div class="dots-score" id="gmOpponentScore">0</div>
+        <div>
+          <strong id="gmOpponentName">Opponent</strong>
+          <span>Best row</span>
+        </div>
+      </div>
+    </div>
+    <div class="dots-stage">
+      <div class="gm-board" id="gmBoard" role="grid" aria-label="Gomoku board"></div>
+      <div class="dots-last" id="gmLast"></div>
+    </div>
+    <div id="gmEndBanner" class="dots-end hidden">
+      <strong id="gmEndTitle">Victory</strong>
+      <span id="gmEndSub"></span>
     </div>
     <div class="dots-actions">
       <button class="ghost room-share" onclick="copyRoomCode()">Copy code</button>

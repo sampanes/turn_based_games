@@ -125,7 +125,7 @@
     meta: {
       id: 'reversi',
       name: 'Reversi',
-      description: 'Trap a line of their discs between two of yours to flip them. Most discs wins.',
+      description: 'Flip their discs by trapping them between yours. Most discs wins.',
       supportsComputer: true,
       ui: 'reversi',
     },

@@ -75,6 +75,9 @@ reports a pig. Cell 9, the two dice, is Pig's emblem: the bake swaps it into cel
 `emblems.png` in place of the five-in-a-row emblem (`swap` in the recipe), so sheet 1
 itself is untouched. A browser without masks still gets the dice the page draws.
 
+Gomoku, built after Pig, takes that five-in-a-row emblem back: the bake adds it as a tenth
+cell of `emblems.png` (`append` in the recipe). Its stones are the Connect Four disc again.
+
 ## Where art pays, in order
 
 | # | Sheet | Kind | Replaces / fills |

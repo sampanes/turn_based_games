@@ -8,4 +8,5 @@ module.exports = {
   reversi: require('./reversi'),
   checkers: require('./checkers'),
   pig: require('./pig'),
+  gomoku: require('./gomoku'),
 };

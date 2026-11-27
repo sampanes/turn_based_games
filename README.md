@@ -20,6 +20,7 @@ localhost and be shared privately through a network layer such as Tailscale Serv
 - Reversi
 - Checkers, with forced jumps
 - Pig, a two-dice push-your-luck game for two to four players
+- Gomoku, five in a row on a 13 x 13 board
 
 Future game ideas are tracked in [GAME_CANDIDATES.md](GAME_CANDIDATES.md).
 
@@ -52,6 +53,13 @@ The home screen greets the player by name and offers three things: **Play a frie
 the browser on GitHub Pages, where the friend options are hidden. The name is asked for
 once and then kept, with the computer skill, turn alerts and moving games, behind the
 gear. An invitation link opens a short "You're invited" screen with just a name and Join.
+
+The games sit on shelves: **Recent** (the last six played in this browser, newest first),
+**Board**, **Pen & paper** and **Cards & dice**. A tab shows one shelf, at most two rows of
+tiles, with a line under them about the picked game, so the Play buttons stay on the first
+screen however many games there are. The home screen opens on the shelf last used, and a
+link that names a game opens that game's shelf. The shelves and their order are in
+`public/games/registry.js`.
 
 ### Saved games
 
@@ -92,6 +100,7 @@ Games saved before levels existed play at Normal.
 | Reversi | half random, otherwise most flips | weighs the squares, two moves ahead | four moves ahead, plays out the last eight squares |
 | Checkers | half random | three moves ahead | six moves ahead |
 | Pig | banks at 8 | banks at 13 | banks around 23, rolls for the win when anybody is close |
+| Gomoku | half the time any point next to a stone | the point that best builds its rows and blocks yours | three moves ahead among the ten likeliest points |
 
 Measured bot against bot (200 games per pairing for Battleship and Mancala, 40 for the
 rest, seats alternating), each level beats the one below it in every game; in One Card
@@ -302,7 +311,8 @@ Configuration can be adjusted with environment variables:
 The smoke test starts an isolated localhost server on a temporary port and exercises
 static serving, traversal protection, request-size limits, bearer authentication,
 Battleship setup and moves, Connect Four, Mancala move identity, the One Card lobby,
-Reversi flips and passes, Checkers jumps and kings, Pig pots and pigs,
+Reversi flips and passes, Checkers jumps and kings, Pig pots and pigs, Gomoku's five in a
+row, every game on exactly one home screen shelf,
 Botty availability in every game, and Botty persistence across a server restart.
 
 ```bash

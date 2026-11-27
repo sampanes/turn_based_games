@@ -66,6 +66,7 @@ function setSession(s) {
   session = s;
   localStorage.setItem('turnBasedGames', JSON.stringify(s));
   rememberGame(s);
+  notePlayed(s && s.game);
 }
 // Discard the current game on this device: its seat, saved entry and solo room.
 function clearSession() {
@@ -85,11 +86,11 @@ function show(id) {
   document.body.classList.toggle('mancala-mode', id === 'mancala');
   document.body.classList.toggle('uno-mode', id === 'oneCard');
   updateFxButton();
-  ['home','invite','settings','lobby','placement','battle','connectFour','dotsBoxes','oneCard','mancala','ultimateTTT','reversi','checkers','pig'].forEach(section => {
+  ['home','invite','settings','lobby','placement','battle','connectFour','dotsBoxes','oneCard','mancala','ultimateTTT','reversi','checkers','pig','gomoku'].forEach(section => {
     const el = $(section);
     if (el) el.classList.toggle('hidden', section !== id);
   });
-  if (id === 'home') { updateNameRow(); updateResumeCard(); }
+  if (id === 'home') { updateNameRow(); updateResumeCard(); renderShelf(); }
   else stopSavedStatusPoll();
 }
 function toast(msg) {
@@ -121,11 +122,15 @@ function launchParams() {
     play: params.get('play'),
   };
 }
+// A link that names a game picks it and shows its shelf (or stays on Recent if it is there)
+// without changing which shelf the home screen opens on next time.
 function applyLaunchGame(gameId) {
   const select = $('gameSelect');
   if (!select || !gameId || !gameMeta(gameId)) return;
   select.value = gameId;
-  syncGameTiles();
+  writeStored(PICK_KEY, gameId);
+  const showing = gameShelves().find(shelf => shelf.id === shelfId);
+  openShelf(showing && showing.games.includes(gameId) ? shelfId : (shelfOf(gameId) || {}).id, false);
   applyDeviceClasses('home');
 }
 function clearLaunchParams() {
@@ -151,10 +156,88 @@ function populateGameSelect() {
   }
   // The tiles are the picker people see; the hidden select stays the one place
   // the chosen game is stored, so everything that reads it keeps working.
+  const picked = readStored(PICK_KEY);
+  if (gameMeta(picked)) select.value = picked;
+  openShelf(readStored(SHELF_KEY), false);
+}
+
+// ---- shelves
+// The home screen shows one shelf of games at a time: Recent (the games last played
+// here), then the registry's shelves. A shelf holds a couple of rows of tiles, so the
+// Play buttons stay on the first screen however many games there are.
+const RECENT_KEY = 'turnBasedGamesRecent';
+const SHELF_KEY = 'turnBasedGamesShelf';
+const PICK_KEY = 'turnBasedGamesPick';
+const RECENT_MAX = 6;
+let shelfId = null;
+function readStored(key) { try { return localStorage.getItem(key); } catch { return null; } }
+function writeStored(key, value) { try { localStorage.setItem(key, value); } catch {} }
+function recentGames() {
+  let list = null;
+  try { list = JSON.parse(readStored(RECENT_KEY)); } catch {}
+  // Before this list was kept, the saved games were the only record of what was played.
+  if (!Array.isArray(list)) list = loadSavedGames().map(entry => entry.game);
+  return Array.from(new Set(list)).filter(id => gameMeta(id)).slice(0, RECENT_MAX);
+}
+// A game started, joined or resumed moves to the front of Recent.
+function notePlayed(gameId) {
+  if (!gameMeta(gameId)) return;
+  const recent = recentGames();
+  if (recent[0] === gameId && readStored(RECENT_KEY)) return;
+  writeStored(RECENT_KEY, JSON.stringify([gameId, ...recent.filter(id => id !== gameId)].slice(0, RECENT_MAX)));
+}
+function gameShelves() {
+  const registry = window.TurnBasedGamesRegistry;
+  const shelves = registry && registry.listShelves ? registry.listShelves()
+    : [{ id: 'all', name: 'All', games: gameCatalog().map(game => game.id) }];
+  const recent = recentGames();
+  return recent.length ? [{ id: 'recent', name: 'Recent', games: recent }, ...shelves] : shelves;
+}
+function shelfOf(gameId) {
+  return gameShelves().find(shelf => shelf.id !== 'recent' && shelf.games.includes(gameId));
+}
+// Show a shelf. The picked game stays picked if it is on it; otherwise the shelf's most
+// recently played game is picked, or else its first.
+function openShelf(id, remember = true) {
+  const select = $('gameSelect');
+  const shelves = gameShelves();
+  const shelf = shelves.find(s => s.id === id) || shelves[0];
+  shelfId = shelf.id;
+  if (remember) writeStored(SHELF_KEY, shelf.id);
+  if (select && !shelf.games.includes(selectedGameId())) {
+    select.value = recentGames().find(game => shelf.games.includes(game)) || shelf.games[0];
+    if (remember) select.dispatchEvent(new Event('change'));
+  }
+  renderShelf();
+}
+function renderShelf() {
+  const tabs = $('shelfTabs');
   const tiles = $('gameTiles');
-  if (!tiles) return;
+  if (!tabs || !tiles) return;
+  const shelves = gameShelves();
+  const shelf = shelves.find(s => s.id === shelfId) || shelves[0];
+  tabs.innerHTML = '';
+  for (const s of shelves) {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'shelf-tab';
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', s.id === shelf.id ? 'true' : 'false');
+    const name = document.createElement('span');
+    name.textContent = s.name;
+    tab.append(name);
+    if (s.short) { // a shorter name for the narrowest phones
+      name.className = 'shelf-long';
+      const short = document.createElement('span');
+      short.className = 'shelf-short';
+      short.textContent = s.short;
+      tab.append(short);
+    }
+    tab.onclick = () => openShelf(s.id);
+    tabs.appendChild(tab);
+  }
   tiles.innerHTML = '';
-  for (const game of gameCatalog()) {
+  for (const game of shelf.games.map(gameMeta).filter(Boolean)) {
     const tile = document.createElement('button');
     tile.type = 'button';
     tile.className = 'game-tile';
@@ -184,6 +267,9 @@ function syncGameTiles() {
   if (!tiles) return;
   const picked = selectedGameId();
   Array.from(tiles.children).forEach(tile => tile.setAttribute('aria-checked', tile.dataset.game === picked ? 'true' : 'false'));
+  const about = $('gameAbout');
+  const meta = gameMeta(picked);
+  if (about) about.textContent = (meta && meta.description) || '';
 }
 // ---- game code on demand
 // The home screen needs only the list of games (games/registry.js). A game's rules
@@ -397,7 +483,7 @@ function sectionForGame(gameId) {
     : ui === 'onecard' ? 'oneCard'
     : ui === 'mancala' ? 'mancala'
     : ui === 'ultimatettt' ? 'ultimateTTT'
-    : ui === 'reversi' || ui === 'checkers' || ui === 'pig' ? ui
+    : ui === 'reversi' || ui === 'checkers' || ui === 'pig' || ui === 'gomoku' ? ui
     : 'battle';
 }
 
@@ -910,6 +996,11 @@ function render(d) {
     renderPig(d, v);
     return;
   }
+  if ((v.ui || (meta && meta.ui)) === 'gomoku') {
+    show('gomoku');
+    renderGomoku(d, v);
+    return;
+  }
 
   if (v.phase === 'placing') {
     if (v.youPlaced) {
@@ -1012,7 +1103,7 @@ function battleSfx(kind) {
 // Each game's screen file resets its own board (resetBattleshipUi and so on). A game
 // that has not been opened since the page loaded has no file here and nothing to reset.
 const GAME_UI_RESETS = ['resetBattleshipUi', 'resetConnectFourUi', 'resetDotsBoxesUi', 'resetOneCardUi', 'resetMancalaUi', 'resetUltimateTttUi',
-  'resetReversiUi', 'resetCheckersUi', 'resetPigUi'];
+  'resetReversiUi', 'resetCheckersUi', 'resetPigUi', 'resetGomokuUi'];
 function resetGameUi() {
   GAME_UI_RESETS.forEach(name => { if (typeof window[name] === 'function') window[name](); });
 }
@@ -1065,7 +1156,12 @@ function seatName(d, slot) {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && pollTimer) poll(); });
 ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach(type => document.addEventListener(type, mncEnsureAudio, { passive: true }));
 $('joinCode').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase(); });
-$('gameSelect').addEventListener('change', () => { syncGameTiles(); applyDeviceClasses('home'); preloadGameCode([selectedGameId()]); });
+$('gameSelect').addEventListener('change', () => {
+  writeStored(PICK_KEY, selectedGameId());
+  syncGameTiles();
+  applyDeviceClasses('home');
+  preloadGameCode([selectedGameId()]);
+});
 window.addEventListener('resize', () => {
   applyDeviceClasses(document.querySelector('section:not(.hidden)')?.id || 'home');
   if (lastView && lastView.ui === 'onecard') layoutOneCardFan(lastView.hand || []);

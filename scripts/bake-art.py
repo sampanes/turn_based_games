@@ -48,9 +48,10 @@ STAMPS = {
         "rows": 3,
         "cell": 128,      # baked pixels per side; shown at 24 to 48 CSS px
         "margin": 0.04,   # empty border inside each baked cell
-        # Cell 9 was drawn for a game that was never built; Pig's emblem
-        # (cell 9 of the dice sheet) takes its place.
+        # Pig's emblem (cell 9 of the dice sheet) took cell 9, so the five in a
+        # row drawn there for Gomoku comes after it as a tenth.
         "swap": {8: {"sheet": "09-dice.png", "cols": 3, "rows": 3, "index": 8}},
+        "append": [{"sheet": "01-game-emblems.png", "cols": 3, "rows": 3, "index": 8}],
     },
     # the six faces of a die (the one is a pig's snout), a piggy bank, a
     # pig's head; the ninth cell of the sheet is Pig's emblem, used above
@@ -200,6 +201,9 @@ def bake_stamps(spec):
     for index, other in spec.get("swap", {}).items():
         donor = Image.open(os.path.join(SHEETS, other["sheet"]))
         pieces[index] = list(cells(donor, other["cols"], other["rows"]))[other["index"]]
+    for other in spec.get("append", []):
+        donor = Image.open(os.path.join(SHEETS, other["sheet"]))
+        pieces.append(list(cells(donor, other["cols"], other["rows"]))[other["index"]])
     strip = Image.new("L", (cell * len(pieces), cell), 0)
     inner = round(cell * (1 - 2 * spec["margin"]))
     for index, piece in enumerate(pieces):

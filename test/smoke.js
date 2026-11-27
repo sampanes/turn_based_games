@@ -23,6 +23,10 @@ function testGameCodeOnDemand(pageHtml) {
   const listed = JSON.parse(JSON.stringify(fakeWindow.TurnBasedGamesRegistry.listGames())); // plain copies, out of the vm's realm
   const ruleFiles = fs.readdirSync(path.join(pub, 'games')).filter(f => f !== 'registry.js').map(f => f.replace(/\.js$/, '')).sort();
   assert.deepStrictEqual(listed.map(g => g.id).sort(), ruleFiles, 'registry.js lists exactly the games in public/games');
+  const shelves = JSON.parse(JSON.stringify(fakeWindow.TurnBasedGamesRegistry.listShelves()));
+  assert.ok(!shelves.some(shelf => shelf.id === 'more'), 'every game is on one of the home screen shelves');
+  assert.deepStrictEqual(shelves.flatMap(shelf => shelf.games).sort(), ruleFiles, 'no game is on two shelves');
+  assert.ok(shelves.every(shelf => shelf.games.length <= 6), 'a shelf holds at most two rows of tiles');
   const topLevelNames = source => new Set(Array.from(
     source.matchAll(/^(?:async\s+function\*?|function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm), m => m[1]));
   const usesName = (source, name) => new RegExp(`(?<![\\w$.'"\`])${name.replace(/\$/g, '\\$')}(?![\\w$'"\`])`).test(source.replace(/\/\/.*$/gm, ''));
@@ -40,7 +44,7 @@ function testGameCodeOnDemand(pageHtml) {
   // that game has been drawn (render and its key handlers) or is guarded by typeof.
   const allowed = new Set(['initPlacement', 'renderBattle', 'toggleOrient', 'updateAimUi', 'renderConnectFour', 'connectStepFocus',
     'connectUi', 'dropConnectDisc', 'renderDotsBoxes', 'renderMancala', 'renderOneCard', 'drawOneCard', 'layoutOneCardFan', 'renderUltimateTTT',
-    'renderReversi', 'renderCheckers', 'renderPig']);
+    'renderReversi', 'renderCheckers', 'renderPig', 'renderGomoku']);
   for (const [id, source] of Object.entries(screens)) {
     for (const name of topLevelNames(source)) {
       if (!allowed.has(name)) assert.ok(!usesName(app, name), `app.js uses ${name}, which lives in ui/${id}.js and may not be loaded yet`);
@@ -234,6 +238,31 @@ function testReversiFlipsAndPasses() {
   assert.strictEqual(end.winner, 'A');
 }
 
+function testGomokuFiveInARow() {
+  const gomoku = require('../public/games/gomoku');
+  const state = gomoku.init();
+  assert.strictEqual(gomoku.computerMove(state, 'A', 'hard').idx, 84, 'the first stone goes in the middle');
+  assert.strictEqual(gomoku.applyMove(state, 'B', { idx: 84 }), 'Not your turn.');
+  assert.strictEqual(gomoku.applyMove(state, 'A', { idx: 169 }), 'Invalid move.');
+  assert.strictEqual(gomoku.applyMove(state, 'A', { idx: 84 }), null);
+  assert.strictEqual(gomoku.applyMove(state, 'B', { idx: 84 }), 'That point is taken.');
+  // A builds an open four across the middle row; B's stones along the top touch nothing.
+  for (const [b, a] of [[0, 85], [2, 86], [4, 87]]) {
+    assert.strictEqual(gomoku.applyMove(state, 'B', { idx: b }), null);
+    assert.strictEqual(gomoku.applyMove(state, 'A', { idx: a }), null);
+  }
+  const view = gomoku.viewFor(state, 'B');
+  assert.deepStrictEqual(view.canFive, { B: false, A: true }, 'B is told A can make five');
+  assert.deepStrictEqual(view.longest, { B: 1, A: 4 });
+  for (const level of ['normal', 'hard']) assert.ok([83, 88].includes(gomoku.computerMove(state, 'B', level).idx), `${level} blocks an end of the four`);
+  assert.strictEqual(gomoku.applyMove(state, 'B', { idx: 83 }), null);
+  assert.strictEqual(gomoku.applyMove(state, 'A', { idx: 88 }), null);
+  assert.strictEqual(state.phase, 'over');
+  assert.strictEqual(state.winner, 'A');
+  assert.deepStrictEqual(state.winLine, [84, 85, 86, 87, 88]);
+  assert.strictEqual(gomoku.applyMove(state, 'B', { idx: 1 }), 'Game is already over.');
+}
+
 function testCheckersJumpsAndKings() {
   const checkers = require('../public/games/checkers');
   const state = checkers.init();
@@ -343,7 +372,7 @@ function testBotLevelsPlayLegalGames() {
     onecard: (g, s) => { ['A', 'B'].forEach(x => g.onPlayerJoined(s, x)); g.applyMove(s, 'A', { action: 'start' }, two); },
     pig: (g, s) => { ['A', 'B'].forEach(x => g.onPlayerJoined(s, x)); g.applyMove(s, 'A', { action: 'start' }, two); },
   };
-  for (const id of ['battleship', 'connectfour', 'dotsboxes', 'mancala', 'onecard', 'ultimatettt', 'reversi', 'checkers', 'pig']) {
+  for (const id of ['battleship', 'connectfour', 'dotsboxes', 'mancala', 'onecard', 'ultimatettt', 'reversi', 'checkers', 'pig', 'gomoku']) {
     const game = require(`../public/games/${id}`);
     for (const [a, b] of [['easy', 'hard'], ['hard', 'normal'], ['normal', 'easy'], [undefined, 'bogus']]) {
       const levels = { A: a, B: b };
@@ -506,6 +535,7 @@ async function main() {
   testBattleshipCanonicalCells();
   testReversiFlipsAndPasses();
   testCheckersJumpsAndKings();
+  testGomokuFiveInARow();
   testPigPotsAndPigs();
   testBotLevelsPlayLegalGames();
   testPushEncryptionVector();
@@ -726,7 +756,7 @@ async function main() {
     assert.strictEqual(botAfterMove.data.view.turn, 'A');
     assert.strictEqual(botAfterMove.data.view.board.flat().filter(Boolean).length, 2);
 
-    for (const game of ['battleship', 'dotsboxes', 'mancala', 'onecard', 'ultimatettt', 'reversi', 'checkers', 'pig']) {
+    for (const game of ['battleship', 'dotsboxes', 'mancala', 'onecard', 'ultimatettt', 'reversi', 'checkers', 'pig', 'gomoku']) {
       const availableBot = await request(port, 'POST', '/api/create', {
         game,
         name: 'Human',

@@ -13,12 +13,12 @@ targets.
 | Reversi | Added as a 2-player 8x8 board: legal squares are marked, trapped discs flip, a player with no square misses the turn. |
 | Checkers | Added as American checkers: forced jumps, the same piece keeps jumping, kings, a draw after forty quiet moves each. The second player sees the board turned around. |
 | Pig | Not on this list when it was built. Two dice, 2 to 4 players, bank or roll again, first to 100. |
+| Gomoku | Added on a 13x13 board (15x15 points are too small for a finger on a phone); five or more in a row wins. On a touch screen the first tap aims and a second places the stone. |
 
 ## Best Next Candidates
 
 | Game | Players | Why it fits | Implementation notes |
 | --- | ---: | --- | --- |
-| Gomoku | 2 | Easy rules, larger strategy than Connect Four, minimal UI surface. | Use a 15x15 or scalable board; add win/block Botty heuristic. |
 | Mastermind-style Codebreaker | 2 or solo | Asymmetric roles, compact state, works well against Botty. | One player sets a code, the other guesses; Botty can set or solve. |
 | Draw Dominoes | 2-4 | Good family/table feel, shared boneyard, manageable rules. | Start with draw dominoes before scoring-heavy variants. |
 | Gin Rummy | 2 | Good persistent card game with clear draw/discard turns. | Needs private hands and meld validation in `viewFor`. |
@@ -58,9 +58,8 @@ targets.
 
 ## Suggested Build Order
 
-1. Gomoku
-2. Draw Dominoes
-3. Gin Rummy
+1. Draw Dominoes
+2. Gin Rummy
 
 This order prioritizes games that reuse existing board-rendering and Botty patterns
 before adding heavier hidden-hand and scoring systems.

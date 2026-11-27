@@ -171,7 +171,7 @@
     meta: {
       id: 'ultimatettt',
       name: 'Ultimate Tic-Tac-Toe',
-      description: 'Win three mini-boards in a row. Your move sends your opponent to a specific board.',
+      description: 'Win three small boards in a row. Your move picks their next board.',
       supportsComputer: true,
       ui: 'ultimatettt',
     },
