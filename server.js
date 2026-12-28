@@ -21,6 +21,7 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const games = require('./server/games');
 const push = require('./server/push');
+const { handleTimer } = require('./server/timer');
 
 function envInteger(name, fallback, min, max) {
   const value = Number.parseInt(process.env[name] || '', 10);
@@ -249,6 +250,8 @@ function send(res, code, obj) {
 function handleApi(req, res, body) {
   const url = new URL(req.url, 'http://x');
   const route = url.pathname;
+
+  if (route.startsWith('/api/timer/')) return handleTimer(req, res, url, body, db, save, send);
 
   if (route === '/api/create' && req.method === 'POST') {
     const requested = body.game || 'battleship';
