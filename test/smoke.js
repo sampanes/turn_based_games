@@ -530,6 +530,36 @@ async function main() {
     assert.strictEqual((page.raw.match(/<script src="app\.js"><\/script>/g) || []).length, 1);
     testGameCodeOnDemand(page.raw);
 
+    const stopwatchPage = await request(port, 'GET', '/timer.html', null);
+    assert.strictEqual(stopwatchPage.status, 200);
+    assert.match(stopwatchPage.raw, /Shared stopwatch/);
+    const timerCreated = await request(port, 'POST', '/api/timer/create', {});
+    assert.strictEqual(timerCreated.status, 200);
+    const timerQuery = `?id=${timerCreated.data.id}`;
+    const timerState = `/api/timer/state${timerQuery}`;
+    const timerTap = `/api/timer/tap${timerQuery}`;
+    // Phone A's clock runs ahead by 2 minutes; phone B's runs behind by 1 minute.
+    // Their delayed requests must still yield the elapsed time between taps.
+    const startAt = Date.now() - 1700;
+    const start = await request(port, 'POST', timerTap, {
+      action: 'start', revision: 0, localAt: startAt + 120000, offsetMs: -120000, uncertaintyMs: 12,
+    });
+    assert.strictEqual(start.status, 200);
+    const otherPhone = await request(port, 'GET', timerState, null);
+    assert.strictEqual(otherPhone.data.startedAt, startAt);
+    const stop = await request(port, 'POST', timerTap, {
+      action: 'stop', revision: 1, localAt: startAt + 1234 - 60000, offsetMs: 60000, uncertaintyMs: 18,
+    });
+    assert.strictEqual(stop.status, 200);
+    assert.strictEqual(stop.data.stoppedAt - stop.data.startedAt, 1234);
+    assert.strictEqual(stop.data.errorMs, 30);
+    const duplicateStop = await request(port, 'POST', timerTap, {
+      action: 'stop', revision: 1, localAt: Date.now(), offsetMs: 0, uncertaintyMs: 10,
+    });
+    assert.strictEqual(duplicateStop.status, 409);
+    const finalTimer = await request(port, 'GET', timerState, null);
+    assert.strictEqual(finalTimer.data.stoppedAt, stop.data.stoppedAt);
+
     const traversal = await request(port, 'GET', '/..%2Fpackage.json', null);
     assert.strictEqual(traversal.status, 403);
 

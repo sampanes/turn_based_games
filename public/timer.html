@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06141b">
+<title>Shared Stopwatch</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #06141b; color: #cfe9ec; font-family: system-ui, sans-serif; min-height: 100dvh; padding: max(20px, env(safe-area-inset-top)) 18px 24px; }
+main { max-width: 480px; margin: auto; }
+a { color: #90b8c2; font-size: 15px; }
+h1 { font-size: 27px; margin: 24px 0; }
+.face { border: 1px solid #1d4a5e; border-radius: 24px; text-align: center; background: #0a1f2b; padding: 34px 10px 26px; }
+#clock { font: 700 clamp(45px, 13vw, 76px)/1.1 ui-monospace, monospace; color: #34e7c4; font-variant-numeric: tabular-nums; letter-spacing: -3px; }
+#state { font-size: 16px; font-weight: 650; margin: 12px 0 4px; }
+#quality { color: #90b8c2; font-size: 14px; min-height: 22px; }
+button { font: 750 20px system-ui, sans-serif; width: 100%; border: 0; border-radius: 18px; min-height: 65px; margin-top: 16px; color: #06141b; background: #34e7c4; touch-action: manipulation; }
+#tap { min-height: 130px; font-size: 34px; }
+#tap.stop { background: #ff7770; }
+button:disabled { opacity: .45; }
+#share, #new { color: #cfe9ec; border: 1px solid #356171; background: #11313f; font-size: 17px; }
+#notice { color: #ffb347; min-height: 24px; text-align: center; line-height: 1.5; }
+input { width: 100%; background: #06141b; color: #cfe9ec; padding: 12px; border: 1px solid #356171; border-radius: 10px; font-size: 16px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <a href="./">&#8592; Games</a>
+  <h1>Shared stopwatch</h1>
+  <div class="face">
+    <div id="clock">0.00</div>
+    <div id="state" aria-live="polite">Connecting</div>
+    <div id="quality"></div>
+  </div>
+  <button id="tap" disabled>START</button>
+  <button id="share" disabled>Share with other phone</button>
+  <input id="link" aria-label="Timer link" readonly hidden>
+  <p id="notice" role="status"></p>
+  <button id="new" hidden>New shared timer</button>
+</main>
+<script src="timer.js"></script>
+</body>
+</html>
