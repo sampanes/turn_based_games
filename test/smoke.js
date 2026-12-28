@@ -365,6 +365,40 @@ function testPigPotsAndPigs() {
 }
 
 // Every skill level must play only legal moves and finish a game.
+// The stopwatch's clock sync, driven with made-up times: a phone whose clock runs two
+// minutes fast must still land on the server's time, picking its fastest round trip.
+function testClockSync() {
+  const { createClockSync, WINDOW_MS, MIN_SAMPLES } = require(path.join(root, 'public', 'clocksync.js'));
+  const SKEW = 120000;
+  const sync = createClockSync();
+  // one round trip: up and down are one-way delays, sent is this phone's clock at sending
+  const trip = (sent, up, down) => sync.add(sent, sent + up + down, sent - SKEW + up);
+  assert.strictEqual(sync.best(0), null);
+  assert.strictEqual(sync.toServer(5000, 0), null);
+  trip(1000, 300, 20); // slow uplink: the midpoint guess is off by (300 - 20) / 2
+  assert.strictEqual(sync.best(1320).offset, -SKEW + 140);
+  trip(2000, 20, 20);
+  assert.strictEqual(sync.best(2040).offset, -SKEW);
+  assert.strictEqual(sync.ready(2040), false, 'two round trips are not enough');
+  trip(3000, 90, 60);
+  assert.strictEqual(MIN_SAMPLES, 3);
+  assert.strictEqual(sync.ready(3150), true);
+  assert.strictEqual(sync.best(3150).rtt, 40, 'the fastest round trip wins');
+  assert.deepStrictEqual(sync.toServer(10000, 3150), { at: 10000 - SKEW, offsetMs: -SKEW, uncertaintyMs: 20 });
+  sync.add(4000, 3990, 0); // a round trip that ends before it starts is ignored
+  sync.add(4000, 4010, NaN);
+  assert.strictEqual(sync.count(4010), 3);
+  // the fast round trip ages out; the slow-uplink one went first
+  assert.strictEqual(sync.best(2040 + WINDOW_MS).rtt, 150);
+  assert.strictEqual(sync.ready(2040 + WINDOW_MS), false);
+  assert.strictEqual(sync.best(3150 + WINDOW_MS), null);
+  const laggy = createClockSync();
+  for (let i = 0; i < 3; i++) laggy.add(i * 5000, i * 5000 + 2500, i * 5000 + 1250);
+  assert.strictEqual(laggy.ready(12500), false, 'a 2.5 s round trip is too loose to time with');
+  sync.reset();
+  assert.strictEqual(sync.count(4010), 0);
+}
+
 function testBotLevelsPlayLegalGames() {
   const two = [{ slot: 'A', name: 'A' }, { slot: 'B', name: 'B' }];
   const setups = {
@@ -537,6 +571,7 @@ async function main() {
   testCheckersJumpsAndKings();
   testGomokuFiveInARow();
   testPigPotsAndPigs();
+  testClockSync();
   testBotLevelsPlayLegalGames();
   testPushEncryptionVector();
   const fakePush = await startFakePush();
@@ -563,6 +598,8 @@ async function main() {
     const stopwatchPage = await request(port, 'GET', '/timer.html', null);
     assert.strictEqual(stopwatchPage.status, 200);
     assert.match(stopwatchPage.raw, /Shared stopwatch/);
+    assert.match(stopwatchPage.raw, /<script src="clocksync\.js"><\/script>\s*<script src="timer\.js"><\/script>/);
+    assert.strictEqual((await request(port, 'GET', '/clocksync.js', null)).status, 200);
     const timerCreated = await request(port, 'POST', '/api/timer/create', {});
     assert.strictEqual(timerCreated.status, 200);
     const timerQuery = `?id=${timerCreated.data.id}`;

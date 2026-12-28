@@ -226,6 +226,25 @@ immediately, while other players normally see it within one second without refre
 Mancala animates each pickup and drop and generates quiet browser-native sounds without
 downloading audio assets.
 
+### Shared stopwatch
+
+**Shared stopwatch** on the home screen (server only, not GitHub Pages) opens a stopwatch
+two phones can share: start it on one, stop it on the other. **Share with other phone**
+sends the link. Neither phone counts on its own. Each one keeps working out how far its
+clock is from the server's, from round trips every 0.4 seconds, trusting the fastest of
+the last 20 seconds, and draws the time from its own clock. A tap records the moment the
+finger went down, so a slow connection delays the tap's arrival but not its time.
+**Timing estimate** after a stop is the most the result can be off by from clock sync
+alone; it does not include touchscreen delay. A phone whose upload is much slower than its
+download (common on cellular) runs off by about half the difference, inside that estimate,
+and when one phone both starts and stops, its sync error cancels out.
+
+Add `&debug` to the stopwatch address to see the clock offset, the fastest round trip,
+the sample count and the timer's revision under the clock. The page stops checking in
+while hidden and resyncs when it comes back. The sync math is `public/clocksync.js`,
+which reads no clock and is tested by the smoke test; `public/timer.js` is the page and
+`server/timer.js` the server side.
+
 ### Turn alerts
 
 A player can get a phone or desktop notification when it becomes their turn. **Turn
@@ -312,7 +331,8 @@ The smoke test starts an isolated localhost server on a temporary port and exerc
 static serving, traversal protection, request-size limits, bearer authentication,
 Battleship setup and moves, Connect Four, Mancala move identity, the One Card lobby,
 Reversi flips and passes, Checkers jumps and kings, Pig pots and pigs, Gomoku's five in a
-row, every game on exactly one home screen shelf,
+row, every game on exactly one home screen shelf, the stopwatch's clock sync and its
+server with phones whose clocks are minutes apart,
 Botty availability in every game, and Botty persistence across a server restart.
 
 ```bash
@@ -331,10 +351,13 @@ public/
   ui/                            one screen file per game, fetched when the game is opened
   solo.js                        browser-local computer-play adapter
   sw.js                          service worker that shows turn alerts
+  timer.html, timer.js           shared stopwatch page
+  clocksync.js                   stopwatch clock sync, no page or clock access, tested
   games/                         shared browser and server game rules, fetched the same way
   games/registry.js              the list of games the home screen shows
 server/games/                    Node wrappers for shared rules
 server/push.js                   zero-dependency Web Push (VAPID + aes128gcm)
+server/timer.js                  stopwatch API: create, state, tap
 test/smoke.js                    zero-dependency server smoke test
 start-turn-based-games.bat       named Windows launcher
 status-turn-based-games.bat      process, listener, and private-share status

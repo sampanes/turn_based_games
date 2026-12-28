@@ -6,21 +6,25 @@ const share = document.getElementById('share');
 const notice = document.getElementById('notice');
 const link = document.getElementById('link');
 const newTimer = document.getElementById('new');
+const debugLine = document.getElementById('debug');
 const storageKey = 'sharedStopwatchId';
+const POLL_MS = 400;
+const BURST = 4;
 const localNow = () => performance.timeOrigin + performance.now();
-let id = new URLSearchParams(location.search).get('timer');
+const sync = ClockSync.createClockSync();
+const params = new URLSearchParams(location.search);
+const debug = params.has('debug');
+let id = params.get('timer');
 let state = null;
-let samples = [];
 let pending = null;
 let connected = false;
-let polling = false;
+let inFlight = null;
+let pollTimer = null;
 let expired = false;
 let pressedAt = null;
+let debugShown = '';
 
-function bestSample() {
-  samples = samples.filter(sample => performance.now() - sample.measured < 20000);
-  return samples.reduce((best, sample) => !best || sample.rtt < best.rtt ? sample : best, null);
-}
+debugLine.hidden = !debug;
 
 async function request(action, body) {
   const url = new URL(`api/timer/${action}`, location.href);
@@ -57,15 +61,18 @@ function accept(next) {
   if (!state || next.revision >= state.revision) state = next;
 }
 
-async function poll() {
-  if (polling || pending || expired || !id) return;
-  polling = true;
+// One request at a time: a caller that asks while one is out waits for that one.
+function poll() {
+  if (pending || expired || !id) return Promise.resolve();
+  if (!inFlight) inFlight = checkIn().finally(() => { inFlight = null; });
+  return inFlight;
+}
+
+async function checkIn() {
   try {
-    const before = localNow();
+    const sentAt = localNow();
     const next = await request('state');
-    const after = localNow();
-    const rtt = after - before;
-    samples.push({ rtt, offset: next.serverAt - (before + after) / 2, measured: performance.now() });
+    sync.add(sentAt, localNow(), next.serverAt);
     accept(next);
     connected = true;
     notice.textContent = '';
@@ -73,8 +80,17 @@ async function poll() {
     connected = false;
     notice.textContent = error.status === 404 ? error.message : 'Connection lost. Reconnecting…';
     if (error.status === 404) { expired = true; newTimer.hidden = false; }
-  } finally { polling = false; }
+  }
 }
+
+// A few round trips back to back, so the button is ready soon after the page opens or
+// the phone wakes, instead of waiting out the polling interval.
+async function resync() {
+  for (let i = 0; i < BURST && !expired; i++) await poll();
+}
+
+function startPolling() { if (!pollTimer) pollTimer = setInterval(poll, POLL_MS); }
+function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
 
 function running(value) { return value && value.startedAt !== null && value.stoppedAt === null; }
 
@@ -86,14 +102,15 @@ function format(ms) {
 }
 
 function draw() {
-  const sample = bestSample();
+  const now = localNow();
+  const sample = sync.best(now);
   const view = pending ? pending.view : state;
-  const ready = connected && sample && sample.rtt <= 2000 && !expired;
+  const ready = connected && sync.ready(now) && !expired;
   const isRunning = running(view);
   let elapsed = 0;
   if (view && view.startedAt !== null) {
-    const now = localNow() + (sample ? sample.offset : 0);
-    elapsed = (view.stoppedAt === null ? now : view.stoppedAt) - view.startedAt;
+    const serverNow = now + (sample ? sample.offset : 0);
+    elapsed = (view.stoppedAt === null ? serverNow : view.stoppedAt) - view.startedAt;
   }
   if (isRunning && !sample) elapsed = Number(clock.dataset.elapsed || 0);
   clock.dataset.elapsed = elapsed;
@@ -103,25 +120,44 @@ function draw() {
   tap.disabled = !ready || !!pending;
   stateLabel.textContent = pending ? 'Confirming…' : !ready ? 'Syncing clocks…' : isRunning ? 'Running' : view && view.stoppedAt !== null ? 'Final time' : 'Ready';
   quality.textContent = view && view.stoppedAt !== null && !pending ? `Timing estimate ±${view.errorMs} ms` : ready ? `Clock sync ~${Math.ceil(sample.rtt / 2)} ms` : 'Waiting for connection';
+  if (debug) showDebug(sample, now);
   requestAnimationFrame(draw);
 }
 
+// One reading per piece, so a narrow screen wraps between readings, never inside one.
+function showDebug(sample, now) {
+  const readings = sample
+    ? [`offset ${Math.round(sample.offset)} ms`, `best round trip ${Math.round(sample.rtt)} ms`, `${sync.count(now)} samples`]
+    : ['no sync samples'];
+  readings.push(`revision ${state ? state.revision : '-'}`);
+  const text = readings.join(' · ');
+  if (text === debugShown) return;
+  debugShown = text;
+  debugLine.replaceChildren(...readings.map(reading => Object.assign(document.createElement('span'), { textContent: reading })));
+}
+
+// When the finger went down, from the touch event's own timestamp, so a busy phone's
+// delay in running this code is not counted. If a browser's stamp looks wrong, use now.
+function touchTime(event) {
+  const sinceStamp = performance.now() - event.timeStamp;
+  return sinceStamp >= 0 && sinceStamp < 1000 ? performance.timeOrigin + event.timeStamp : localNow();
+}
+
 tap.addEventListener('pointerdown', event => {
-  if (event.isPrimary && event.button === 0) pressedAt = localNow();
+  if (event.isPrimary && event.button === 0) pressedAt = touchTime(event);
 });
 tap.addEventListener('pointercancel', () => { pressedAt = null; });
 tap.addEventListener('click', async event => {
   const now = localNow();
   const localAt = event.detail && pressedAt !== null && now - pressedAt < 1000 ? pressedAt : now;
   pressedAt = null;
-  const sample = bestSample();
-  if (!connected || !sample || pending || !state) return;
+  const timing = sync.toServer(localAt, now);
+  if (!connected || !sync.ready(now) || !timing || pending || !state) return;
   const action = running(state) ? 'stop' : 'start';
-  const at = localAt + sample.offset;
-  const view = action === 'start' ? { ...state, startedAt: at, stoppedAt: null } : { ...state, stoppedAt: at };
+  const view = action === 'start' ? { ...state, startedAt: timing.at, stoppedAt: null } : { ...state, stoppedAt: timing.at };
   pending = { view };
   try {
-    accept(await request('tap', { action, revision: state.revision, localAt, offsetMs: sample.offset, uncertaintyMs: Math.ceil(sample.rtt / 2) }));
+    accept(await request('tap', { action, revision: state.revision, localAt, offsetMs: timing.offsetMs, uncertaintyMs: timing.uncertaintyMs }));
   } catch (error) {
     notice.textContent = error.status ? error.message : 'Checking whether that tap arrived…';
     connected = false;
@@ -132,7 +168,9 @@ tap.addEventListener('click', async event => {
 });
 
 share.addEventListener('click', async () => {
-  const url = location.href;
+  const shared = new URL(location.href);
+  shared.searchParams.delete('debug');
+  const url = shared.href;
   try {
     if (navigator.share) await navigator.share({ title: 'Shared stopwatch', url });
     else if (navigator.clipboard) { await navigator.clipboard.writeText(url); notice.textContent = 'Link copied'; }
@@ -147,15 +185,21 @@ share.addEventListener('click', async () => {
 
 newTimer.addEventListener('click', async () => {
   state = null;
-  samples = [];
+  sync.reset();
   expired = false;
   newTimer.hidden = true;
-  try { await create(); await poll(); }
+  try { await create(); await resync(); }
   catch { notice.textContent = 'Could not create a timer. Reload to retry.'; }
 });
 
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { samples = []; connected = false; poll(); }
+// No checking in while the page is hidden. Coming back, the sync starts over, because
+// some phones pause the page's clock while they sleep.
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { stopPolling(); return; }
+  sync.reset();
+  connected = false;
+  await resync();
+  if (!document.hidden) startPolling();
 });
 
 async function init() {
@@ -163,8 +207,8 @@ async function init() {
     if (!id) { try { id = localStorage.getItem(storageKey); } catch {} }
     if (!id) await create();
     else remember();
-    for (let i = 0; i < 4; i++) await poll();
-    setInterval(poll, 400);
+    await resync();
+    if (!document.hidden) startPolling();
   } catch { notice.textContent = 'Shared stopwatch needs the multiplayer server. Reload to retry.'; }
 }
 

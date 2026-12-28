@@ -21,6 +21,8 @@ button { font: 750 20px system-ui, sans-serif; width: 100%; border: 0; border-ra
 button:disabled { opacity: .45; }
 #share, #new { color: #cfe9ec; border: 1px solid #356171; background: #11313f; font-size: 17px; }
 #notice { color: #ffb347; min-height: 24px; text-align: center; line-height: 1.5; }
+#debug { color: #90b8c2; font: 12px/1.6 ui-monospace, monospace; text-align: center; margin-top: 6px; }
+#debug span { display: inline-block; margin: 0 6px; }
 input { width: 100%; background: #06141b; color: #cfe9ec; padding: 12px; border: 1px solid #356171; border-radius: 10px; font-size: 16px; }
 [hidden] { display: none !important; }
 </style>
@@ -33,6 +35,7 @@ input { width: 100%; background: #06141b; color: #cfe9ec; padding: 12px; border:
     <div id="clock">0.00</div>
     <div id="state" aria-live="polite">Connecting</div>
     <div id="quality"></div>
+    <div id="debug" hidden></div>
   </div>
   <button id="tap" disabled>START</button>
   <button id="share" disabled>Share with other phone</button>
@@ -40,6 +43,7 @@ input { width: 100%; background: #06141b; color: #cfe9ec; padding: 12px; border:
   <p id="notice" role="status"></p>
   <button id="new" hidden>New shared timer</button>
 </main>
+<script src="clocksync.js"></script>
 <script src="timer.js"></script>
 </body>
 </html>
