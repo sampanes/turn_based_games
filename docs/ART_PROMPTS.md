@@ -323,3 +323,11 @@ A 3 by 3 grid of nine icons, one per cell, reading left to right, top to bottom.
 8. A cheeky pig's head seen from the front: round, floppy ears, a big snout, and its tongue sticking out.
 9. Two chunky dice tumbling, one tilted and overlapping the other, showing three pips and five pips.
 ```
+
+## Stopwatch kit (separate look)
+
+The shared stopwatch does not use these sheets or inks. It has its own sci-fi look from
+an SVG kit kept in `art/stopwatch-kit/`, copied to `public/art/stopwatch/` by
+`scripts/bake-stopwatch.py`. The kit's own `PROMPTS.md` holds a prompt per piece for
+drawing richer versions; a replacement should keep the piece's size and center so the
+page's layers still line up.

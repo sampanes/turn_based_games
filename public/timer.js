@@ -1,7 +1,15 @@
+const rules = StopwatchRules;
 const clock = document.getElementById('clock');
 const stateLabel = document.getElementById('state');
 const quality = document.getElementById('quality');
 const tap = document.getElementById('tap');
+const tapLabel = document.getElementById('tapLabel');
+const resetButton = document.getElementById('reset');
+const lapButton = document.getElementById('lap');
+const sweepArc = document.getElementById('sweepArc');
+const lapCount = document.getElementById('lapCount');
+const bestLap = document.getElementById('bestLap');
+const lapList = document.getElementById('laps');
 const share = document.getElementById('share');
 const notice = document.getElementById('notice');
 const link = document.getElementById('link');
@@ -21,8 +29,10 @@ let connected = false;
 let inFlight = null;
 let pollTimer = null;
 let expired = false;
-let pressedAt = null;
 let debugShown = '';
+let lapsShown = '';
+let sweepShown = '';
+const pressedAt = new Map();
 
 debugLine.hidden = !debug;
 
@@ -58,7 +68,7 @@ async function create() {
 }
 
 function accept(next) {
-  if (!state || next.revision >= state.revision) state = next;
+  if (!state || next.revision >= state.revision) state = rules.normalize(next);
 }
 
 // One request at a time: a caller that asks while one is out waits for that one.
@@ -83,7 +93,7 @@ async function checkIn() {
   }
 }
 
-// A few round trips back to back, so the button is ready soon after the page opens or
+// A few round trips back to back, so the buttons are ready soon after the page opens or
 // the phone wakes, instead of waiting out the polling interval.
 async function resync() {
   for (let i = 0; i < BURST && !expired; i++) await poll();
@@ -92,13 +102,15 @@ async function resync() {
 function startPolling() { if (!pollTimer) pollTimer = setInterval(poll, POLL_MS); }
 function stopPolling() { clearInterval(pollTimer); pollTimer = null; }
 
-function running(value) { return value && value.startedAt !== null && value.stoppedAt === null; }
+const two = n => String(n).padStart(2, '0');
 
+// 00:00.00, or 1:00:00.00 past an hour.
 function format(ms) {
   const hundredths = Math.max(0, Math.floor(ms / 10));
   const seconds = Math.floor(hundredths / 100);
-  const decimal = String(hundredths % 100).padStart(2, '0');
-  return seconds < 60 ? `${seconds}.${decimal}` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}.${decimal}`;
+  const minutes = Math.floor(seconds / 60);
+  const tail = `${two(seconds % 60)}.${two(hundredths % 100)}`;
+  return minutes < 60 ? `${two(minutes)}:${tail}` : `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${tail}`;
 }
 
 function draw() {
@@ -106,22 +118,50 @@ function draw() {
   const sample = sync.best(now);
   const view = pending ? pending.view : state;
   const ready = connected && sync.ready(now) && !expired;
-  const isRunning = running(view);
-  let elapsed = 0;
-  if (view && view.startedAt !== null) {
-    const serverNow = now + (sample ? sample.offset : 0);
-    elapsed = (view.stoppedAt === null ? serverNow : view.stoppedAt) - view.startedAt;
-  }
+  const isRunning = rules.isRunning(view);
+  const isStopped = rules.isStopped(view);
+  let elapsed = rules.elapsedAt(view, now + (sample ? sample.offset : 0));
   if (isRunning && !sample) elapsed = Number(clock.dataset.elapsed || 0);
   clock.dataset.elapsed = elapsed;
-  clock.textContent = format(elapsed);
-  tap.textContent = isRunning ? 'STOP' : 'START';
+  const text = format(elapsed);
+  if (clock.textContent !== text) clock.textContent = text;
+  clock.classList.toggle('long', elapsed >= 3600000);
+  // the seconds track: one lit segment per second of the current minute
+  const sweep = `${((elapsed / 1000) % 60).toFixed(2)} 60`;
+  if (sweep !== sweepShown) { sweepShown = sweep; sweepArc.setAttribute('stroke-dasharray', sweep); }
+
+  const mode = !ready && !pending ? 'syncing' : isRunning ? 'running' : isStopped ? 'stopped' : 'ready';
+  if (document.body.dataset.mode !== mode) document.body.dataset.mode = mode;
+  tapLabel.textContent = isRunning ? 'STOP' : 'START';
   tap.classList.toggle('stop', !!isRunning);
   tap.disabled = !ready || !!pending;
-  stateLabel.textContent = pending ? 'Confirming…' : !ready ? 'Syncing clocks…' : isRunning ? 'Running' : view && view.stoppedAt !== null ? 'Final time' : 'Ready';
-  quality.textContent = view && view.stoppedAt !== null && !pending ? `Timing estimate ±${view.errorMs} ms` : ready ? `Clock sync ~${Math.ceil(sample.rtt / 2)} ms` : 'Waiting for connection';
+  resetButton.disabled = !ready || !!pending || !isStopped;
+  lapButton.disabled = !ready || !!pending || !isRunning;
+  stateLabel.textContent = pending ? 'CONFIRMING' : !ready ? 'SYNCING' : isRunning ? 'RUNNING' : isStopped ? 'STOPPED' : 'READY';
+  quality.textContent = isStopped && !pending ? `Timing estimate ±${view.errorMs} ms` : ready ? `Clock sync ~${Math.ceil(sample.rtt / 2)} ms` : 'Waiting for connection';
+  showLaps(view);
   if (debug) showDebug(sample, now);
   requestAnimationFrame(draw);
+}
+
+// Lap count and best lap in the panel, and the list, newest first.
+function showLaps(view) {
+  const laps = (view && view.laps) || [];
+  const key = laps.map(lap => lap.elapsed).join(',');
+  if (key === lapsShown) return;
+  lapsShown = key;
+  const { rows, best } = rules.lapSplits(laps);
+  lapCount.textContent = two(rows.length);
+  bestLap.textContent = best ? format(best.split) : '--:--.--';
+  lapList.replaceChildren(...rows.slice().reverse().map(row => {
+    const item = document.createElement('li');
+    if (rows.length > 1 && row === best) item.className = 'best';
+    const number = Object.assign(document.createElement('span'), { textContent: `LAP ${two(row.number)}` });
+    const split = Object.assign(document.createElement('b'), { textContent: format(row.split) });
+    const total = Object.assign(document.createElement('span'), { textContent: format(row.elapsed) });
+    item.append(number, split, total);
+    return item;
+  }));
 }
 
 // One reading per piece, so a narrow screen wraps between readings, never inside one.
@@ -143,18 +183,18 @@ function touchTime(event) {
   return sinceStamp >= 0 && sinceStamp < 1000 ? performance.timeOrigin + event.timeStamp : localNow();
 }
 
-tap.addEventListener('pointerdown', event => {
-  if (event.isPrimary && event.button === 0) pressedAt = touchTime(event);
-});
-tap.addEventListener('pointercancel', () => { pressedAt = null; });
-tap.addEventListener('click', async event => {
+// kind: 'main' (start or stop, whichever applies), 'lap' or 'reset'
+async function act(button, kind, event) {
   const now = localNow();
-  const localAt = event.detail && pressedAt !== null && now - pressedAt < 1000 ? pressedAt : now;
-  pressedAt = null;
+  const pressed = pressedAt.get(button);
+  pressedAt.delete(button);
+  const localAt = event.detail && pressed !== undefined && now - pressed < 1000 ? pressed : now;
   const timing = sync.toServer(localAt, now);
   if (!connected || !sync.ready(now) || !timing || pending || !state) return;
-  const action = running(state) ? 'stop' : 'start';
-  const view = action === 'start' ? { ...state, startedAt: timing.at, stoppedAt: null } : { ...state, stoppedAt: timing.at };
+  const action = kind === 'main' ? (rules.isRunning(state) ? 'stop' : 'start') : kind;
+  // show the tap at once, using the same rules the server applies
+  const view = rules.applyTap(state, action, timing.at, timing.uncertaintyMs);
+  if (typeof view === 'string') return;
   pending = { view };
   try {
     accept(await request('tap', { action, revision: state.revision, localAt, offsetMs: timing.offsetMs, uncertaintyMs: timing.uncertaintyMs }));
@@ -165,7 +205,15 @@ tap.addEventListener('click', async event => {
     pending = null;
     await poll();
   }
-});
+}
+
+for (const [button, kind] of [[tap, 'main'], [lapButton, 'lap'], [resetButton, 'reset']]) {
+  button.addEventListener('pointerdown', event => {
+    if (event.isPrimary && event.button === 0) pressedAt.set(button, touchTime(event));
+  });
+  button.addEventListener('pointercancel', () => pressedAt.delete(button));
+  button.addEventListener('click', event => act(button, kind, event));
+}
 
 share.addEventListener('click', async () => {
   const shared = new URL(location.href);

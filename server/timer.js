@@ -1,7 +1,9 @@
 const crypto = require('crypto');
+const rules = require('../public/stopwatch-rules');
 
 const MAX_TIMERS = 64;
 const EXPIRY_MS = 90 * 24 * 60 * 60 * 1000;
+const ACTIONS = new Set(['start', 'stop', 'lap', 'reset']);
 
 function handleTimer(req, res, url, body, db, save, send) {
   const now = Date.now();
@@ -14,13 +16,14 @@ function handleTimer(req, res, url, body, db, save, send) {
     }
     if (Object.keys(timers).length >= MAX_TIMERS) return send(res, 503, { error: 'Too many timers.' });
     const id = crypto.randomBytes(16).toString('hex');
-    timers[id] = { revision: 0, startedAt: null, stoppedAt: null, startError: null, errorMs: null, updatedAt: now };
+    timers[id] = { ...rules.blank(), updatedAt: now };
     save();
     return send(res, 200, { id });
   }
   const id = url.searchParams.get('id');
   const timer = /^[a-f0-9]{32}$/.test(id || '') && timers[id];
   if (!timer || now - timer.updatedAt > EXPIRY_MS) return send(res, 404, { error: 'This timer has expired or the link is incomplete.' });
+  rules.normalize(timer);
   const reply = () => send(res, 200, { ...timer, serverAt: Date.now() });
   if (route === '/api/timer/state' && req.method === 'GET') return reply();
   if (route !== '/api/timer/tap' || req.method !== 'POST') return send(res, 404, { error: 'Unknown timer endpoint.' });
@@ -32,21 +35,13 @@ function handleTimer(req, res, url, body, db, save, send) {
   if (![localAt, offsetMs, uncertaintyMs, at].every(Number.isFinite) || uncertaintyMs < 0 || uncertaintyMs > 1000 || at < now - 5000 || at > now + uncertaintyMs + 100) {
     return send(res, 400, { error: 'Timing connection is stale. Wait for sync and try again.' });
   }
-  if (revision !== timer.revision) return send(res, 409, { error: 'The other phone already changed the timer.' });
-  const running = timer.startedAt !== null && timer.stoppedAt === null;
-  if (action === 'start' && !running) {
-    timer.startedAt = at;
-    timer.stoppedAt = null;
-    timer.startError = uncertaintyMs;
-    timer.errorMs = null;
-  } else if (action === 'stop' && running && at >= timer.startedAt) {
-    timer.stoppedAt = at;
-    timer.errorMs = Math.ceil(timer.startError + uncertaintyMs);
-  } else {
-    return send(res, 409, { error: 'The timer changed. Try again.' });
-  }
-  timer.updatedAt = now;
-  timer.revision++;
+  if (!ACTIONS.has(action)) return send(res, 400, { error: 'Unknown timer action.' });
+  // A lap only adds to the list, so two phones lapping at once both count. Everything
+  // else must be based on the timer as the phone last saw it.
+  if (action !== 'lap' && revision !== timer.revision) return send(res, 409, { error: 'The other phone already changed the timer.' });
+  const next = rules.applyTap(timer, action, at, uncertaintyMs);
+  if (typeof next === 'string') return send(res, 409, { error: next });
+  Object.assign(timer, next, { updatedAt: now });
   save();
   return reply();
 }

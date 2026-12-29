@@ -399,6 +399,48 @@ function testClockSync() {
   assert.strictEqual(sync.count(4010), 0);
 }
 
+// The stopwatch's rules, with made-up server times: pause and resume, laps arriving out
+// of order, splits, reset, and timers saved before pause and laps existed.
+function testStopwatchRules() {
+  const rules = require(path.join(root, 'public', 'stopwatch-rules.js'));
+  let t = rules.blank();
+  assert.strictEqual(rules.elapsedAt(t, 5000), 0);
+  for (const action of ['stop', 'lap', 'reset']) assert.strictEqual(typeof rules.applyTap(t, action, 1000, 10), 'string', action);
+  t = rules.applyTap(t, 'start', 1000, 10);
+  assert.strictEqual(rules.elapsedAt(t, 4000), 3000);
+  assert.strictEqual(typeof rules.applyTap(t, 'reset', 1500, 10), 'string', 'no reset while running');
+  t = rules.applyTap(t, 'lap', 2500, 6);
+  t = rules.applyTap(t, 'lap', 2000, 4); // pressed earlier on the other phone, arrived later
+  assert.deepStrictEqual(t.laps.map(lap => lap.elapsed), [1000, 1500]);
+  t = rules.applyTap(t, 'stop', 4000, 20);
+  assert.strictEqual(t.errorMs, 30);
+  assert.strictEqual(rules.elapsedAt(t, 99999), 3000);
+  assert.strictEqual(typeof rules.applyTap(t, 'lap', 4500, 10), 'string', 'no lap while stopped');
+  t = rules.applyTap(t, 'start', 10000, 5); // resume: the pause does not count
+  assert.strictEqual(rules.elapsedAt(t, 10500), 3500);
+  assert.strictEqual(t.startError, 35);
+  t = rules.applyTap(t, 'lap', 11000, 5);
+  const { rows, best } = rules.lapSplits(t.laps);
+  assert.deepStrictEqual(rows.map(row => row.split), [1000, 500, 2500]);
+  assert.strictEqual(best.number, 2);
+  t = rules.applyTap(t, 'stop', 12000, 5);
+  assert.strictEqual(rules.elapsedAt(t, 0), 5000);
+  assert.strictEqual(t.errorMs, 40);
+  assert.strictEqual(t.revision, 7);
+  t = rules.applyTap(t, 'reset', 13000, 5);
+  assert.deepStrictEqual({ ...t, revision: 0 }, rules.blank());
+  assert.strictEqual(t.revision, 8);
+  assert.strictEqual(rules.lapSplits([]).best, null);
+  let full = rules.applyTap(rules.blank(), 'start', 0, 1);
+  for (let i = 1; i <= rules.MAX_LAPS; i++) full = rules.applyTap(full, 'lap', i, 1);
+  assert.strictEqual(full.laps.length, rules.MAX_LAPS);
+  assert.strictEqual(typeof rules.applyTap(full, 'lap', 500, 1), 'string', 'lap list is capped');
+  const old = rules.normalize({ revision: 3, startedAt: 1, stoppedAt: 2, startError: 1, errorMs: 2 });
+  assert.strictEqual(old.carriedMs, 0);
+  assert.deepStrictEqual(old.laps, []);
+  assert.strictEqual(rules.elapsedAt(old, 0), 1);
+}
+
 function testBotLevelsPlayLegalGames() {
   const two = [{ slot: 'A', name: 'A' }, { slot: 'B', name: 'B' }];
   const setups = {
@@ -572,6 +614,7 @@ async function main() {
   testGomokuFiveInARow();
   testPigPotsAndPigs();
   testClockSync();
+  testStopwatchRules();
   testBotLevelsPlayLegalGames();
   testPushEncryptionVector();
   const fakePush = await startFakePush();
@@ -597,9 +640,13 @@ async function main() {
 
     const stopwatchPage = await request(port, 'GET', '/timer.html', null);
     assert.strictEqual(stopwatchPage.status, 200);
-    assert.match(stopwatchPage.raw, /Shared stopwatch/);
-    assert.match(stopwatchPage.raw, /<script src="clocksync\.js"><\/script>\s*<script src="timer\.js"><\/script>/);
-    assert.strictEqual((await request(port, 'GET', '/clocksync.js', null)).status, 200);
+    assert.match(stopwatchPage.raw, /<title>Shared Stopwatch<\/title>/);
+    assert.match(stopwatchPage.raw, /<script src="clocksync\.js"><\/script>\s*<script src="stopwatch-rules\.js"><\/script>\s*<script src="timer\.js"><\/script>/);
+    for (const file of ['/clocksync.js', '/stopwatch-rules.js']) assert.strictEqual((await request(port, 'GET', file, null)).status, 200, file);
+    // every stopwatch picture the page names must be served
+    const stopwatchArt = [...new Set(stopwatchPage.raw.match(/art\/stopwatch\/[\w-]+\.svg/g))];
+    assert.ok(stopwatchArt.length >= 15, `only ${stopwatchArt.length} stopwatch pictures named`);
+    for (const file of stopwatchArt) assert.strictEqual((await request(port, 'GET', `/${file}`, null)).status, 200, file);
     const timerCreated = await request(port, 'POST', '/api/timer/create', {});
     assert.strictEqual(timerCreated.status, 200);
     const timerQuery = `?id=${timerCreated.data.id}`;
@@ -626,6 +673,28 @@ async function main() {
     assert.strictEqual(duplicateStop.status, 409);
     const finalTimer = await request(port, 'GET', timerState, null);
     assert.strictEqual(finalTimer.data.stoppedAt, stop.data.stoppedAt);
+    // start again resumes; a lap needs no revision; reset only once stopped
+    const tapAt = (action, revision, localAt, uncertaintyMs = 5) => request(port, 'POST', timerTap, { action, revision, localAt, offsetMs: 0, uncertaintyMs });
+    const resumeAt = Date.now();
+    const resumed = await tapAt('start', 2, resumeAt);
+    assert.strictEqual(resumed.status, 200);
+    assert.strictEqual(resumed.data.carriedMs, 1234);
+    assert.strictEqual(resumed.data.startError, 35);
+    const lapped = await tapAt('lap', 0, resumeAt + 1, 4);
+    assert.strictEqual(lapped.status, 200);
+    assert.deepStrictEqual(lapped.data.laps, [{ elapsed: 1235, errorMs: 39 }]);
+    assert.strictEqual((await tapAt('reset', 4, resumeAt + 1)).status, 409);
+    const paused = await tapAt('stop', 4, resumeAt + 2);
+    assert.strictEqual(paused.status, 200);
+    assert.strictEqual(paused.data.carriedMs + paused.data.stoppedAt - paused.data.startedAt, 1236);
+    assert.strictEqual(paused.data.errorMs, 40);
+    assert.strictEqual((await tapAt('lap', 5, resumeAt + 3)).status, 409);
+    assert.strictEqual((await tapAt('jump', 5, resumeAt + 3)).status, 400);
+    const cleared = await tapAt('reset', 5, resumeAt + 3);
+    assert.strictEqual(cleared.status, 200);
+    assert.strictEqual(cleared.data.startedAt, null);
+    assert.strictEqual(cleared.data.carriedMs, 0);
+    assert.deepStrictEqual(cleared.data.laps, []);
 
     const traversal = await request(port, 'GET', '/..%2Fpackage.json', null);
     assert.strictEqual(traversal.status, 403);

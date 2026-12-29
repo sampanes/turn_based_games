@@ -230,7 +230,10 @@ downloading audio assets.
 
 **Shared stopwatch** on the home screen (server only, not GitHub Pages) opens a stopwatch
 two phones can share: start it on one, stop it on the other. **Share with other phone**
-sends the link. Neither phone counts on its own. Each one keeps working out how far its
+sends the link. **Stop** pauses and **Start** carries on from there; **Lap** (while
+running) marks a lap from either phone, and the panel under the buttons shows the lap
+count and the fastest lap; **Reset** (once stopped) clears the time and the laps. Neither
+phone counts on its own. Each one keeps working out how far its
 clock is from the server's, from round trips every 0.4 seconds, trusting the fastest of
 the last 20 seconds, and draws the time from its own clock. A tap records the moment the
 finger went down, so a slow connection delays the tap's arrival but not its time.
@@ -242,8 +245,16 @@ and when one phone both starts and stops, its sync error cancels out.
 Add `&debug` to the stopwatch address to see the clock offset, the fastest round trip,
 the sample count and the timer's revision under the clock. The page stops checking in
 while hidden and resyncs when it comes back. The sync math is `public/clocksync.js`,
-which reads no clock and is tested by the smoke test; `public/timer.js` is the page and
-`server/timer.js` the server side.
+which reads no clock and is tested by the smoke test. What each button does is
+`public/stopwatch-rules.js`, which the server applies and the page uses to show a tap at
+once while the server confirms it. `public/timer.js` is the page and `server/timer.js`
+the server side.
+
+The stopwatch has its own sci-fi look, apart from the games. Its pictures come from an
+SVG kit kept as delivered in `art/stopwatch-kit/` (with prompts for drawing richer
+replacements); `python scripts/bake-stopwatch.py` copies them, minus unused gradients,
+to `public/art/stopwatch/` (`--check` to verify). The glows, the turning energy rings and
+the seconds track that lights up are page code over those pictures.
 
 ### Turn alerts
 
@@ -331,8 +342,8 @@ The smoke test starts an isolated localhost server on a temporary port and exerc
 static serving, traversal protection, request-size limits, bearer authentication,
 Battleship setup and moves, Connect Four, Mancala move identity, the One Card lobby,
 Reversi flips and passes, Checkers jumps and kings, Pig pots and pigs, Gomoku's five in a
-row, every game on exactly one home screen shelf, the stopwatch's clock sync and its
-server with phones whose clocks are minutes apart,
+row, every game on exactly one home screen shelf, the stopwatch's clock sync, its pause,
+lap and reset rules, and its server with phones whose clocks are minutes apart,
 Botty availability in every game, and Botty persistence across a server restart.
 
 ```bash
@@ -353,6 +364,8 @@ public/
   sw.js                          service worker that shows turn alerts
   timer.html, timer.js           shared stopwatch page
   clocksync.js                   stopwatch clock sync, no page or clock access, tested
+  stopwatch-rules.js             stopwatch start, stop, lap and reset, shared with the server
+  art/stopwatch/                 stopwatch pictures, copied from art/stopwatch-kit/
   games/                         shared browser and server game rules, fetched the same way
   games/registry.js              the list of games the home screen shows
 server/games/                    Node wrappers for shared rules
