@@ -397,6 +397,32 @@ function testClockSync() {
   assert.strictEqual(laggy.ready(12500), false, 'a 2.5 s round trip is too loose to time with');
   sync.reset();
   assert.strictEqual(sync.count(4010), 0);
+
+  // With the wall clock passed in. This phone's wall clock reads 500 s ahead of its page
+  // clock, and the server's clock is 7 ms behind the phone's wall clock.
+  const napper = createClockSync();
+  const wallOf = page => page + 500000;
+  for (const sent of [1000, 1400, 1800]) napper.add(sent, sent + 40, wallOf(sent) - 7 + 20, wallOf(sent), wallOf(sent + 40));
+  assert.strictEqual(napper.ready(2000, wallOf(2000)), true);
+  assert.strictEqual(napper.ready(2000, wallOf(2000) + 20), true, 'the two clocks a few milliseconds apart drops nothing');
+  assert.strictEqual(napper.displayOffset(2000, wallOf(2000)), 500000 - 7);
+  // The phone sleeps for a minute: the wall clock moves on, the page's clock does not.
+  // Every round trip from before the sleep must stop counting at once.
+  const SLEPT = 60000;
+  const wallAfter = page => wallOf(page) + SLEPT;
+  assert.strictEqual(napper.ready(2100, wallAfter(2100)), false, 'round trips from before a sleep are dropped');
+  assert.strictEqual(napper.toServer(2100, 2100, wallAfter(2100)), null);
+  assert.strictEqual(napper.displayOffset(2100, wallAfter(2100)), 500000 - 7 + SLEPT, 'the wall clock carries the estimate over a sleep');
+  // a request sent before the sleep and answered after it looks quick on the page's clock
+  napper.add(1900, 2150, wallOf(1900) - 7 + 20, wallOf(1900), wallAfter(2150));
+  assert.strictEqual(napper.count(2150, wallAfter(2150)), 0, 'a round trip that spans a sleep is ignored');
+  for (const sent of [2200, 2300, 2400]) napper.add(sent, sent + 40, wallAfter(sent) - 7 + 20, wallAfter(sent), wallAfter(sent + 40));
+  assert.strictEqual(napper.ready(2500, wallAfter(2500)), true);
+  assert.strictEqual(napper.toServer(2450, 2500, wallAfter(2500)).at, wallAfter(2450) - 7);
+  napper.reset();
+  assert.strictEqual(napper.ready(2600, wallAfter(2600)), false);
+  assert.strictEqual(napper.displayOffset(2600, wallAfter(2600)), 500000 - 7 + SLEPT, 'reset keeps the carried estimate');
+  assert.strictEqual(createClockSync().displayOffset(0, 0), null);
 }
 
 // The stopwatch's rules, with made-up server times: pause and resume, laps arriving out
@@ -695,6 +721,35 @@ async function main() {
     assert.strictEqual(cleared.data.startedAt, null);
     assert.strictEqual(cleared.data.carriedMs, 0);
     assert.deepStrictEqual(cleared.data.laps, []);
+    // every reply lists what the server can do, for a page newer than the running server
+    assert.deepStrictEqual(cleared.data.actions, ['start', 'stop', 'lap', 'reset']);
+    assert.deepStrictEqual((await request(port, 'GET', timerState, null)).data.actions, cleared.data.actions);
+    // A phone that never heard the answer sends the same tap again: it counts once.
+    const keyedStart = { key: 'abcdef0123456789', action: 'start', revision: 6, localAt: Date.now(), offsetMs: 0, uncertaintyMs: 5 };
+    const firstTry = await request(port, 'POST', timerTap, keyedStart);
+    assert.strictEqual(firstTry.status, 200);
+    assert.strictEqual(firstTry.data.revision, 7);
+    const secondTry = await request(port, 'POST', timerTap, keyedStart);
+    assert.strictEqual(secondTry.status, 200, 'the same tap again is answered, not refused');
+    assert.strictEqual(secondTry.data.revision, 7);
+    assert.strictEqual(secondTry.data.startedAt, firstTry.data.startedAt);
+    const keyedLap = { key: 'lap00000001', action: 'lap', revision: 7, localAt: Date.now(), offsetMs: 0, uncertaintyMs: 5 };
+    await request(port, 'POST', timerTap, keyedLap);
+    assert.strictEqual((await request(port, 'POST', timerTap, keyedLap)).data.laps.length, 1, 'a lap sent twice is one lap');
+    assert.strictEqual((await tapAt('stop', 8, Date.now())).status, 200);
+    assert.strictEqual((await tapAt('reset', 9, Date.now())).status, 200);
+    // A tap held while the phone had no connection still counts, at the time it was made.
+    const heldAt = Date.now() - 60000;
+    const held = await tapAt('start', 10, heldAt);
+    assert.strictEqual(held.status, 200);
+    assert.strictEqual(held.data.startedAt, heldAt);
+    const tooOld = await tapAt('stop', 11, Date.now() - 130000);
+    assert.strictEqual(tooOld.status, 400);
+    assert.ok(!tooOld.data.resync);
+    const fromTheFuture = await tapAt('stop', 11, Date.now() + 5000);
+    assert.strictEqual(fromTheFuture.status, 400);
+    assert.strictEqual(fromTheFuture.data.resync, true, 'a tap from the future tells the phone to sync again');
+    assert.strictEqual((await request(port, 'GET', timerState, null)).data.revision, 11);
 
     const traversal = await request(port, 'GET', '/..%2Fpackage.json', null);
     assert.strictEqual(traversal.status, 403);

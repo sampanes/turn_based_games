@@ -121,7 +121,8 @@ body[data-mode="running"] .wave { opacity: .95; animation: pulse 1.1s ease-in-ou
 #laps li.best b { color: var(--green); }
 #laps li.best span:first-child::after { content: ' ★'; color: var(--green); }
 
-#notice { color: var(--amber); min-height: 20px; margin: 8px 0 0; text-align: center; font-size: 14px; line-height: 1.45; }
+#notice { color: var(--amber); max-width: 370px; margin: 8px auto 0; text-align: center; font-size: 14px; line-height: 1.45; }
+#notice:empty { display: none; }
 #debug { color: var(--muted); font: 12px / 1.6 ui-monospace, monospace; text-align: center; }
 #debug span { display: inline-block; margin: 0 6px; }
 .slim {
@@ -176,9 +177,9 @@ input { display: block; width: min(100%, 370px); margin: 8px auto 0; background:
     <button id="tap" class="hex main" disabled><i class="ico"></i><span id="tapLabel">START</span></button>
     <button id="lap" class="hex side" disabled><i class="ico ico-flag"></i><span>LAP</span></button>
   </div>
+  <p id="notice" role="status"></p>
   <div class="telemetry"><span>LAPS<b id="lapCount">00</b></span><i class="mini-wave" aria-hidden="true"></i><span>BEST<b id="bestLap">--:--.--</b></span></div>
   <ol id="laps" aria-label="Laps"></ol>
-  <p id="notice" role="status"></p>
   <div id="debug" hidden></div>
   <button id="share" class="slim" disabled>SHARE WITH OTHER PHONE</button>
   <input id="link" aria-label="Timer link" readonly hidden>

@@ -242,10 +242,32 @@ alone; it does not include touchscreen delay. A phone whose upload is much slowe
 download (common on cellular) runs off by about half the difference, inside that estimate,
 and when one phone both starts and stops, its sync error cancels out.
 
+A tap is never refused because of the connection. The buttons work as soon as the page
+knows the timer, the screen shows the tap at once, and the tap waits on the phone until
+it can be sent: a moment after the phone wakes, or up to 100 seconds with no connection
+at all (the server takes a tap up to two minutes old). Several taps can wait and go out
+in order. The time recorded is still the moment the finger went down. Each tap carries a
+key, so one that is sent twice because its answer was lost counts once. A **Stop** that
+arrives just after the other phone marked a lap is tried again against the timer as it
+then is; a **Reset** in that spot is dropped with a note instead.
+
+A sleeping phone can pause the clock the page times taps with. The page compares that
+clock with the phone's ordinary clock, which keeps going: round trips from before a
+pause are dropped at once, the time on screen carries over on the ordinary clock, and a
+tap still waiting from before the sleep is moved across the gap (with 20 ms added to its
+estimate).
+
+After pulling a new version, restart the server. The pages are read from disk on every
+request, but the server's own code is loaded once at start, so until then a new page
+talks to old server code. The stopwatch page notices: every reply lists the buttons the
+server knows, and when Lap and Reset are missing the page leaves them off and says the
+server needs a restart.
+
 Add `&debug` to the stopwatch address to see the clock offset, the fastest round trip,
-the sample count and the timer's revision under the clock. The page stops checking in
-while hidden and resyncs when it comes back. The sync math is `public/clocksync.js`,
-which reads no clock and is tested by the smoke test. What each button does is
+the sample count and the timer's revision under the clock, plus lost check-ins and
+waiting taps when there are any. The page stops checking in while hidden and catches up
+with a burst when it comes back. The sync math is `public/clocksync.js`, which reads no
+clock and is tested by the smoke test. What each button does is
 `public/stopwatch-rules.js`, which the server applies and the page uses to show a tap at
 once while the server confirms it. `public/timer.js` is the page and `server/timer.js`
 the server side.
@@ -342,8 +364,9 @@ The smoke test starts an isolated localhost server on a temporary port and exerc
 static serving, traversal protection, request-size limits, bearer authentication,
 Battleship setup and moves, Connect Four, Mancala move identity, the One Card lobby,
 Reversi flips and passes, Checkers jumps and kings, Pig pots and pigs, Gomoku's five in a
-row, every game on exactly one home screen shelf, the stopwatch's clock sync, its pause,
-lap and reset rules, and its server with phones whose clocks are minutes apart,
+row, every game on exactly one home screen shelf, the stopwatch's clock sync (including
+a phone that sleeps), its pause, lap and reset rules, and its server with phones whose
+clocks are minutes apart, a tap sent twice, and a tap held for a minute,
 Botty availability in every game, and Botty persistence across a server restart.
 
 ```bash
